@@ -2835,8 +2835,8 @@ document.addEventListener('DOMContentLoaded', function(){
 
 
 
+
 <!--SIXLAYER-START-->
-<!-- 六维战力层：数据 + 引擎 + 界面（注入式，不改动原始数据段） -->
 <script>
 /* ===== six_data.js ===== */
 /* =========================================================
@@ -4228,69 +4228,107 @@ UBP2.ORDER = ['硬克', '链克', '转化', '软克', '有效战力', '体系完
     }catch(e){ console.warn('judgeBlock', e); return ''; }
   }
 
-  /* ---------- 三段式讲解 ---------- */
+  /* ---------- 四段式讲解：定位 / 判据 / 体系 / 风险 ---------- */
+  const RANKT = {hard:5, chain:4, convert:3, soft:2, none:1};
+  function bestFoe(c, foePicks){
+    let best = null;
+    foePicks.forEach(p=>{
+      const l = K.link(c, p);
+      const r = RANKT[l.tier] || 0;
+      if(!best || r > best.r) best = {p:p, l:l, r:r};
+    });
+    return best;
+  }
+  function bestOfFoeEV(foePicks){
+    let m = 0;
+    foePicks.forEach(p=>{ try{ m = Math.max(m, Math.round(K.ev(p))); }catch(e){} });
+    return m;
+  }
+  function weakest(c){
+    const m = [['力',c.a.p],['速',c.a.s],['智',c.a.i],['体',c.a.b],['势',c.a.f]];
+    return m.sort((x,y)=>x[1]-y[1])[0];
+  }
+  function openerFor(c){
+    const t = (typeof TYPES !== 'undefined') ? TYPES[c.type] : null;
+    const hype = (typeof TYPE_HYPE !== 'undefined' && TYPE_HYPE[c.type]) ? TYPE_HYPE[c.type] : '设定说话';
+    const nm = t ? t.name : '未知系';
+    const i = (S.step || 0) % 4;
+    if(i === 0) return '「'+c.name+'」出自《'+c.src+'》，'+nm+'代表——'+hype;
+    if(i === 1) return '先定位：'+c.name+'，《'+c.src+'》的'+nm+'，'+hype;
+    if(i === 2) return c.name+' 不是来凑数的：'+nm+'系，'+hype;
+    return '把 '+c.name+' 摆上桌，等于把《'+c.src+'》那套'+nm+'逻辑搬进来：'+hype;
+  }
+
   function talkPick(c, side){
     const team = teamOf(side), foe = teamOf(otherSide(side));
     K.initCard(c);
     const pr = profileOf(c, foe.picks);
     const ev = Math.round(K.ev(c));
-    const L = K.link(c, foe.picks[0]||c);
     const chain = K.teamChainOK(c, team.picks, foe.picks);
     const ans = K.answers(c);
-    const foeAns = (typeof answersTo==='function') ? answersTo(c, 2) : [];
-
-    let p1;
-    if(pr.hard.length) p1 = '对面手上的 '+pr.hard.slice(0,2).join('、')+' 被他正面压住，这手是来解决对面答案的';
-    else if(pr.conv.length) p1 = '对面 '+pr.conv.slice(0,1).join('')+' 有可转化接口，这一手准备把人收编';
-    else if(pr.soft.length) p1 = '系别上压着 '+pr.soft.slice(0,1).join('')+'，先把对面节奏按下来';
-    else if(foe.picks.length) p1 = '对面暂时没有现成答案，这手先铺自己的体系';
-    else p1 = '开局第一手，先把万金油位置占住';
+    const foeAns = (typeof answersTo === 'function') ? answersTo(c, 3) : [];
+    const bf = bestFoe(c, foe.picks);
+    const foeEv = bestOfFoeEV(foe.picks);
+    const w = weakest(c);
 
     let p2;
-    if(chain.ok) p2 = '链条成立：'+chain.ch.from.join('+')+' 出发，经 '+chain.ch.via.join('→')+'，落到 '+chain.target.name+'，断在「'+chain.ch.brk+'」';
-    else if(chain.miss) p2 = '链条还差一环：需要「'+chain.miss+'」类中介，缺了这手只能算单卡';
-    else if(L.tier==='hard') p2 = '硬克成立：'+L.steps[0].t+'，量级差不参与比较';
-    else if(L.tier==='chain') p2 = '链克成立：'+L.steps.map(s=>s.t).join(' → ')+'，断点「'+L.brk+'」';
-    else p2 = '没有链条可搭，纯吃有效战力 '+ev+'（L'+c.__L+' '+K.L_NAME[c.__L]+'，R'+c.__R+' '+K.R_NAME[c.__R]+'）';
+    if(!bf) p2 = '开局没人可对位，先按 EV '+ev+'（L'+c.__L+' '+K.L_NAME[c.__L]+' / R'+c.__R+' '+K.R_NAME[c.__R]+'）抢下万金油位';
+    else if(bf.l.tier === 'hard') p2 = '判定走硬克：他的「'+(bf.l.tag||'规则')+'」正压在「'+bf.p.name+'」的弱点上，倍率 ×1.44，量级差不参与比较';
+    else if(bf.l.tier === 'chain') p2 = '判定走链克：'+bf.l.steps.map(function(s){return s.t;}).join(' → ')+'，把「'+bf.p.name+'」拉进自己的判定，断点是「'+bf.l.brk+'」';
+    else if(bf.l.tier === 'convert') p2 = '判定走转化：对面「'+bf.p.name+'」的设定能收编进自己体系，收编成功等于对面白少一张';
+    else if(bf.l.tier === 'soft') p2 = '只能走软克：'+(((bf.l.steps||[])[0]||{}).t||'系别压制')+'，但 L'+c.__L+' 对 L'+bf.p.__L+'，赢面不干净';
+    else p2 = '没有克制可走，纯吃有效战力 '+ev+'（L'+c.__L+' '+K.L_NAME[c.__L]+' / R'+c.__R+' '+K.R_NAME[c.__R]+'）';
 
     let p3;
-    if(!foeAns.length) p3 = '池子里找不到能直接接住他的，对面只能靠体系硬顶';
-    else p3 = '对面还剩 '+Math.max(1,ans.total)+' 张能接（'+foeAns.join('、')+'），这一手吃不吃得下看他们舍不舍得';
-    return hypeLine(c)+'。'+p1+'。'+p2+'。'+p3+'。';
+    const same = team.picks.filter(function(m){ return m.name !== c.name && m.src === c.src; }).map(function(m){ return m.name; });
+    if(chain.ok && team.picks.some(function(m){ return m.name === chain.target.name; })) p3 = '体系上接得住：'+chain.ch.from.join('+')+' 经 '+chain.ch.via.join('→')+' 落到自家「'+chain.target.name+'」';
+    else if(same.length) p3 = '和己方「'+same[0]+'」同出处，体系加成直接吃满';
+    else if(chain.miss) p3 = '体系还差一环：要「'+chain.miss+'」类中介，缺这一手只能当单卡用';
+    else p3 = '纯单卡位：EV '+ev+(foeEv ? (ev>foeEv ? '，压过对面最高 '+foeEv : '，还压不过对面最高 '+foeEv) : '');
+
+    const gap = foeEv ? (ev - foeEv) : 0;
+    let p4;
+    if(!foeAns.length) p4 = '对面池子里没有能直接接住他的牌，只能靠体系硬顶';
+    else p4 = '对面还剩 '+Math.max(foeAns.length, 1)+' 张能接（'+foeAns.join('、')+'）'+(gap ? '，EV 差 '+(gap>0?'+':'')+gap : '');
+
+    return (openerFor(c)+'。'+p2+'。'+p3+'。'+p4+'。短板在'+w[0]+' '+w[1]+'，对面往这一项上拖，他就开始难受').replace(/。+$/,'');
   }
 
   function talkBan(c, side){
     const team = teamOf(side), foe = teamOf(otherSide(side));
     K.initCard(c);
-    const mineHit = team.picks.filter(p=>{ const l=K.link(c,p); return l.tier==='hard'||l.tier==='chain'; }).map(p=>p.name);
-    const kill = foe.picks.filter(p=>{ const l=K.link(c,p); return l.tier==='hard'||l.tier==='convert'; }).map(p=>p.name);
-    const sameSrc = foe.picks.filter(p=>p.src===c.src).map(p=>p.name);
+    const ev = Math.round(K.ev(c));
+    const mineHit = team.picks.filter(function(p){ const l=K.link(c,p); return l.tier==='hard'||l.tier==='chain'; }).map(function(p){ return p.name; });
+    const kill = foe.picks.filter(function(p){ const l=K.link(c,p); return l.tier==='hard'||l.tier==='convert'; }).map(function(p){ return p.name; });
+    const sameSrc = foe.picks.filter(function(p){ return p.src===c.src; }).map(function(p){ return p.name; });
     const ct = K.tagsOf(c);
+    const i = (S.step||0) % 3;
 
     let p1;
-    if(kill.length) p1 = '这手不是按强度，是按增幅源：'+kill.slice(0,1).join('')+' 一倒，对面的加成链就断了';
-    else if(mineHit.length) p1 = '他正好是己方 '+mineHit.slice(0,2).join('、')+' 的解法，提前拆掉';
-    else if(sameSrc.length) p1 = '拆的是体系枢纽：对面 '+sameSrc.slice(0,1).join('')+' 的同源搭档，按掉就散';
-    else if(c.__L>=4) p1 = '量级太高，放出来等于把规则解释权递给对面';
-    else p1 = '清池子，把对面还没走的那条路提前堵上';
+    if(kill.length) p1 = (i ? '这一手按增幅源，不按强度：' : '这手不是按强度，是按增幅源：')+kill.slice(0,1).join('')+' 一倒，对面的加成链当场断';
+    else if(mineHit.length) p1 = '他正好是己方 '+mineHit.slice(0,2).join('、')+' 的解法，先手拆掉';
+    else if(sameSrc.length) p1 = '拆体系枢纽：留下「'+sameSrc.slice(0,1).join('')+'」一个人撑不起同源加成';
+    else if(c.__L >= 4) p1 = '量级 L'+c.__L+' 太高，放出来等于把规则解释权递给对面';
+    else p1 = '清池子：把对面还没走的那条路提前堵上';
+
+    const viaHit = [];
+    foe.picks.forEach(function(p){ K.chainsFrom(p).forEach(function(ch){
+      ch.via.forEach(function(v){ if(ct.indexOf(v)>=0) viaHit.push(ch.from.join('+')+'→'+v+'→'+ch.to.join('+')); });
+      ch.from.forEach(function(f){ if(f===c.name) viaHit.push(ch.from.join('+')+'→'+ch.to.join('+')); });
+    }); });
 
     let p2;
-    const viaHit = [];
-    foe.picks.forEach(p=>{
-      K.chainsFrom(p).forEach(ch=>{
-        ch.via.forEach(v=>{ if(ct.indexOf(v)>=0) viaHit.push(ch.from.join('+')+'→'+v+'→'+ch.to.join('+')); });
-        ch.from.forEach(f=>{ if(f===c.name) viaHit.push(ch.from.join('+')+'→'+ch.to.join('+')); });
-      });
-    });
-    if(viaHit.length) p2 = '断链点选在中间：'+viaHit[0]+'，链条缺这一环就整条作废';
+    if(viaHit.length) p2 = '断点选在中间环：'+viaHit[0]+'，缺这一环整条链作废';
     else if(ct.length) p2 = '他身上的「'+ct.slice(0,2).join('、')+'」正是对面想借的桥，按掉等于没收桥墩';
-    else p2 = '没有现成链条可断，纯粹是压数值、清答案';
+    else p2 = '没有现成链条可断，就压数值、清答案';
 
-    const left = S.steps.length - S.step;
-    const p3 = '对面可接答案收窄到 '+Math.max(1, K.answers(c).total - (sameSrc.length?1:0))+' 张，剩下的手数只有 '+Math.max(1,left-1)+' 手，赌得起';
-    return hypeLine(c)+'。'+p1+'。'+p2+'。'+p3+'。';
+    let p3;
+    if(c.ctr && c.ctr.length) p3 = '顺手还堵住了对面 '+c.ctr.slice(0,2).join('、')+' 的点名位';
+    else if(c.tw && c.tw.length) p3 = '但要注意：他自己被 '+c.tw.slice(0,2).join('、')+' 克，对面未必真拿';
+    else p3 = '自身 EV '+ev+'，按掉不亏，但也谈不上赚';
+
+    return ('「'+c.name+'」出自《'+c.src+'》。'+p1+'。'+p2+'。'+p3).replace(/。+$/,'');
   }
-
   /* ---------- AI ---------- */
   function quick(c){
     K.initCard(c);
@@ -4474,6 +4512,860 @@ UBP2.ORDER = ['硬克', '链克', '转化', '软克', '有效战力', '体系完
   const go = ()=>{ try{ boot(); }catch(e){ console.warn('u2boot', e); } };
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ()=> setTimeout(go, 40));
   else setTimeout(go, 40);
+})();
+
+/* ===== ubp2_custom.js ===== */
+/* =========================================================
+   宇宙BP · 创作工坊（描述 → 六维 → 公网共享角色）
+   - 本地推理：关键词 → 六维 / 概念标签 / 优劣 / 量级 / 规则强度
+   - 公网同步：MQTT retained（ubp/v4/chars/<id>），所有人可见、可上场
+   ========================================================= */
+(function(){
+  if(window.__UBP_CUSTOM) return;
+  window.__UBP_CUSTOM = true;
+
+  const TOPIC = 'ubp/v4/chars/';
+  const LS = 'ubp_shared_chars_v1';
+  const MAXN = 260;
+  const UBC = {client:null, ok:false, cache:{}, seen:0};
+  window.UBC = UBC;
+
+  /* ---------------- 词表 ---------------- */
+  const STATS = [
+    ['atk', /一拳|力量|蛮力|破坏|打穿|爆|砍|斩|拆|重拳|巨力|捶|轰|撞|掰|硬碰|爆发|火力|炮|炸/],
+    ['spd', /瞬移|极速|速度|闪电|飞快|闪避|轻功|天下第一快|疾|超音速|光速|反应/],
+    ['tec', /剑术|招式|格斗|枪法|精准|技巧|刀法|狙击|拳法|技术|操作|弓|箭|身法|连招/],
+    ['mnd', /计谋|算计|谋|布局|阴谋|指挥|战术|智|推理|骗|心理|棋|谈判|操纵|预判/],
+    ['end', /不死|恢复|再生|耐打|抗|血厚|硬|扛|防御|肉|复活|苟|命硬|挨打/],
+    ['aur', /恐惧|压迫|气场|神威|名声|威压|气势|传说|信仰|王者|信仰|威望|粉丝|流量/]
+  ];
+  const BIG = /宇宙|多元|维度|星球|银河|创世|神|佛|作者|编剧|概念|规则|无限/;
+  const TAGRULE = [
+    [/雷|电|闪电|雷电/, '雷'], [/光|圣光|光明/, '光'], [/黑暗|暗|深渊|邪神/, '黑暗'],
+    [/火|炎|烈焰/, '火'], [/神|神格|神性|信仰/, '神格'], [/不死|再生|伊莫塔尔/, '不死'],
+    [/父亲|父子|亲情|带娃/, '父子'], [/血|血脉|家族|继承/, '血脉'], [/超人|氪星|外星/, '超人'],
+    [/篮球|NBA|球场|投篮/, '篮球'], [/自律|凌晨四点|训练狂/, '曼巴'], [/肘|铁肘|肘击/, '肘击'],
+    [/电竞|职业选手|键盘|战队/, '电竞'], [/狙击|枪法|一枪|八百米/, '狙击'],
+    [/骑兵|铁骑|冲锋/, '骑兵'], [/权谋|算计|宫斗|城府/, '权谋'], [/鱼档|卖鱼|水产/, '鱼档'],
+    [/京海|扫黑|黑帮|江湖|帮派/, '京海'], [/劈山|开山|救母/, '劈山'], [/鲲|鹰|北冥/, '鲲'],
+    [/道家|道|庄子|老子|无为/, '道家'], [/梦|做梦|入梦|幻境/, '梦境'], [/长生|不老|仙丹|炼丹/, '长生'],
+    [/剪刀|裁缝|剪/, '剪刀'], [/生发|头发|秃|理发/, '生发'], [/家具|家具城|板牙/, '家具城'],
+    [/解牛|庖丁|刀工|厨艺/, '解牛'], [/拼多多|砍一刀|免单/, '拼多多'], [/核|核能|核爆|辐射/, '核热'],
+    [/巨体|巨大|巨型|巨人/, '巨体'], [/机械|机器人|人工智能|芯片|AI/, '机械'], [/吸血鬼|血族/, '吸血鬼'],
+    [/僵尸|丧尸/, '僵尸'], [/魔法|法师|咒语/, '魔法'], [/咒术|咒灵|领域展开/, '咒术'],
+    [/召唤|通灵|契约兽/, '召唤'], [/剧情杀|编剧|剧本/, '剧情杀'], [/主角光环|龙傲天|开挂/, '主角光环'],
+    [/流量|热搜|顶流|粉丝|网红/, '流量'], [/猫|喵/, '猫'], [/鼠|老鼠/, '鼠'], [/鹰|鹏|隼/, '鹰'],
+    [/蛇|老蛇/, '蛇'], [/龙|龙族|龙威/, '龙'], [/猪|悟空|大圣/, '猪'], [/鱼|鲨|海王/, '鱼类'],
+    [/鸟|凤凰|鸡/, '鸟类'], [/菜刀|厨师|神厨|厨子/, '菜刀'], [/提琴|铁锹/, '提琴'],
+    [/金箍棒|如意棒/, '金箍棒'], [/枪|手枪|步枪|AK|巴雷特/, '枪械'], [/锤|锤子|雷神/, '锤'],
+    [/剑|剑客|剑法|剑术/, '剑'], [/刀|刀客|拔刀/, '刀'], [/高达|扎古/, '高达'], [/机甲|装甲|战甲|钢铁侠/, '机甲'],
+    [/飞行器|飞机|战机|直升机/, '飞行器'], [/丹药|药|吃药|嗑药/, '丹药'], [/弓|弓箭|射手|后羿/, '弓'],
+    [/帝王|皇帝|天子|始皇|陛下/, '帝王'], [/武将|将军|元帅/, '武将'], [/诗人|诗仙|诗圣/, '诗人'],
+    [/歌手|歌神|唱歌|音乐/, '歌手'], [/球员|球星|前锋|后卫/, '球员'], [/教练|主帅|教头/, '教练'],
+    [/罪犯|犯人|通缉/, '罪犯'], [/医生|大夫|医师/, '医生'], [/教师|老师|教授/, '教师'],
+    [/偶像|爱豆|男团|女团/, '偶像'], [/侦探|神探|推理/, '侦探'], [/三国|曹操|刘备|孙权|诸葛|关羽/, '三国'],
+    [/西游|唐僧|八戒|沙僧|取经|花果山/, '西游'], [/水浒|梁山|宋江|武松|林冲/, '水浒'],
+    [/封神|哪吒|杨戬|姜子牙|闻太师/, '封神'], [/唐诗|李白|杜甫|贺知章|王之涣/, '唐诗']
+  ];
+  const TYPE_DETECT = [
+    ['concept', /概念|设定|叙事|作者|编剧|定义|抽象|不可名状/],
+    ['causal', /因果|命运|注定|语言|轮回/],
+    ['rule', /规则|契约|领域|律法|判决|条约|禁令/],
+    ['magic', /魔法|法术|咒|巫|炼金|道士|符|召唤/],
+    ['tech', /科技|机甲|芯片|纳米|赛博|激光|飞船|机器人/],
+    ['phys', /拳|武|体术|格斗|肌肉|枪|刀|剑|弓|兵|骑|内力|真气|轻功|掌门|祖师|少林|武当|功夫|招式|掌风/],
+    ['real', /现实|演员|歌手|球星|教练|主播|网红|运动员|企业家/]
+  ];
+  const CN = ['零','一','二','三','四','五'];
+
+  const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+  const hash = s=>{ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0); };
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+  /* ---------------- 本地推理 ---------------- */
+  UBC.analyze = function(text, opt){
+    opt = opt || {};
+    const raw = String(text||'').trim();
+    const hay = raw + ' ' + (opt.name||'');
+    const seed = hash(hay || 'ubp');
+
+    /* 1. 六维 */
+    const six = {atk:58, spd:56, tec:54, mnd:52, end:56, aur:52};
+    STATS.forEach(([k, re], idx)=>{
+      const hits = (hay.match(new RegExp(re.source, 'g'))||[]).length;
+      if(hits) six[k] += Math.min(30, 7 + hits*5);
+      else six[k] += (seed >> (idx*3)) % 7 - 2;
+    });
+    if(BIG.test(hay)){ six.atk += 4; six.aur += 8; six.end += 4; }
+    if(/秒杀|无敌|必中|绝对|全知|全能/.test(hay)){ six.mnd += 6; six.aur += 6; }
+    Object.keys(six).forEach(k=>{ six[k] = clamp(Math.round(six[k]), 32, 98); });
+
+    /* 2. 系别 */
+    let type = opt.type;
+    if(!type || type === 'auto'){
+      const pref = ['phys','real','tech','magic','rule','causal','concept'];
+      const score = {};
+      TYPE_DETECT.forEach(([k, re])=>{ score[k] = (hay.match(new RegExp(re.source, 'g'))||[]).length; });
+      let best = 'phys', bn = -1;
+      pref.forEach(k=>{ const n = score[k]||0; if(n > bn){ bn = n; best = k; } });
+      type = bn > 0 ? best : 'phys';
+    }
+
+    /* 3. 概念标签 */
+    const tags = [];
+    TAGRULE.forEach(([re, t])=>{ if(re.test(hay) && tags.indexOf(t)<0) tags.push(t); });
+    if(!tags.length){
+      const fb = {phys:'武将', real:'偶像', tech:'机械', magic:'魔法', rule:'规则改写', concept:'神格', causal:'神格'};
+      tags.push(fb[type] || '武将');
+    }
+
+    /* 3.5 用引擎的六维公式重算展示值，保证工坊预览与角色卡一致 */
+    const a0 = {
+      p: Math.round(six.atk*0.82 + six.tec*0.18),
+      s: six.spd,
+      i: Math.round(six.mnd*0.66 + six.tec*0.34),
+      b: six.end,
+      f: six.aur
+    };
+    if(typeof sixDerive === 'function'){
+      const e = sixDerive({a:a0, type:type});
+      six.atk = e[0]; six.spd = e[1]; six.tec = e[2]; six.mnd = e[3]; six.end = e[4]; six.aur = e[5];
+    }
+
+    /* 4. 量级 / 规则强度 */
+    const power = a0.p*0.72 + a0.f*0.28;
+    let L = power>=90 ? 4 : power>=80 ? 3 : power>=68 ? 2 : power>=50 ? 1 : 0;
+    if(/宇宙|多元|维度|创世|作者|编剧/.test(hay)) L = Math.max(L, 4);
+    if(/星球|银河|星系/.test(hay)) L = Math.max(L, 3);
+    if(/内力|真气|宗师|掌门|祖师|一代宗师|绝世|传说|神话/.test(hay)) L = Math.max(L, 2);
+    if(/城市|都市|街头/.test(hay)) L = Math.min(L, 2);
+    let R = {phys:0, tech:1, magic:1, rule:2, concept:2, causal:3, real:0}[type] || 0;
+    if(/规则|设定|判定|免疫|免伤|消除|复活|预知|改写|时间|无限/.test(hay)) R = Math.max(R, 2);
+    if(/规则改写|改写设定|作者|叙事|重启/.test(hay)) R = 3;
+    if((power < 45) && R > 1) R = 1;
+
+    /* 5. 优劣文案 */
+    const main = tags[0], second = tags[1] || main;
+    const BRK = (typeof UBP2 !== 'undefined' && UBP2.TAG[main] && UBP2.TAG[main].brk) || '更高规则、作者';
+    const pros = [
+      '「'+main+'」这条概念在判定里坐得住，'+(six.atk>=80?'正面硬碰不吃亏':'靠细节和体系吃饭'),
+      '和同出处的角色能接成链条，'+second+' 与 '+main+' 天然搭桥',
+      six.mnd>=75 ? '算得比对面早一步，节奏在他手上' : '定位清楚，不抢不该抢的位置'
+    ];
+    const cons = [
+      '怕'+BRK.split('、')[0],
+      '被更高规则压住就还不了手',
+      six.end < 62 ? '抗压是短板，拖进消耗战很难受' : '单点强度够，铺场能力一般'
+    ];
+    const note = '由玩家提交、系统按描述推演：'+CN[L]+'级存在（'+((typeof UBP2!=='undefined'&&UBP2.L_NAME[L])||'')+'），'+((typeof UBP2!=='undefined'&&UBP2.R_NAME[R])||'')+'。'+
+      '六维取自描述里的力量、速度、技巧、谋略、韧性与气场线索，未提到的维度按系别基线补齐。';
+    const hype = opt.hype || (['设定写好了，剩下的交给判定','这一段描述，够他在场上说话','不是数值怪，是设定怪','别问强不强，问接不接得住'][seed%4]);
+
+    const a = a0;
+    return {
+      name: (opt.name||'').trim() || ('未命名·'+(seed%900+100)),
+      src: (opt.src||'').trim() || '玩家原创',
+      type, six, a, tags: tags.slice(0,6), pros, cons, note, hype, L, R,
+      why: [
+        '六维：' + Object.keys(six).map(k=>({atk:'力',spd:'速',tec:'技',mnd:'谋',end:'韧',aur:'势'}[k]) + six[k]).join(' / '),
+        '标签：' + tags.slice(0,6).join('、'),
+        '量级：L'+L+' '+((typeof UBP2!=='undefined'&&UBP2.L_NAME[L])||'') + ' · 规则强度 R'+R+' '+((typeof UBP2!=='undefined'&&UBP2.R_NAME[R])||''),
+        '推演依据：命中 ' + STATS.filter(([k,re])=>re.test(hay)).length + ' 类属性线索、' + tags.length + ' 个概念标签'
+      ]
+    };
+  };
+
+  /* ---------------- 组装角色 ---------------- */
+  UBC.build = function(spec, by){
+    const id = 'cst_' + hash((spec.name||'') + (spec.src||'') + JSON.stringify(spec.six)).toString(36);
+    const c = {
+      id, name: spec.name, src: spec.src, type: spec.type,
+      a: spec.a, tags: spec.tags.slice(), pros: spec.pros.slice(), cons: spec.cons.slice(),
+      ctr: [], weak: [], cvt: [],
+      note: spec.note, hype: spec.hype, img: '',
+      six: spec.six,
+      __L: spec.L, __R: spec.R,
+      custom: true, curated: false,
+      by: by || null, ts: Date.now(), v: 1
+    };
+    return c;
+  };
+
+  function toPoolChar(d){
+    const c = Object.assign({}, d);
+    c.__u2 = false; c.__tagc = null; c.__wtags = [];
+    return c;
+  }
+
+  /* ---------------- 入池 ---------------- */
+  UBC.add = function(c, opts){
+    if(!c || !c.name) return false;
+    if(typeof S === 'undefined') return false;
+    const exist = S.byName[c.name];
+    if(exist && exist.id !== c.id){
+      if(!(opts && opts.replace)) return false;
+    }
+    const ch = toPoolChar(c);
+    const idx = S.custom.findIndex(x=>x.id === c.id || x.name === c.name);
+    if(idx >= 0) S.custom[idx] = ch; else S.custom.push(ch);
+    try{ rebuildPool(); }catch(e){}
+    try{ persistCustom(); }catch(e){}
+    try{ renderHeader(); }catch(e){}
+    try{ renderGallery(); }catch(e){}
+    try{ if(S.view === 'bp'){ renderFilters(); renderPool(); } }catch(e){}
+    return true;
+  };
+
+  /* ---------------- 本地缓存 ---------------- */
+  function readLS(){
+    try{
+      const raw = localStorage.getItem(LS);
+      const obj = raw ? JSON.parse(raw) : {};
+      return (obj && typeof obj === 'object') ? obj : {};
+    }catch(e){ return {}; }
+  }
+  function writeLS(obj){
+    try{
+      const keys = Object.keys(obj);
+      if(keys.length > MAXN){
+        keys.sort((a,b)=>(obj[a].ts||0)-(obj[b].ts||0));
+        keys.slice(0, keys.length-MAXN).forEach(k=>delete obj[k]);
+      }
+      localStorage.setItem(LS, JSON.stringify(obj));
+    }catch(e){}
+  }
+  UBC.all = function(){ return Object.keys(readLS()).map(k=>readLS()[k]).filter(c=>c&&c.name&&c.a); };
+  UBC.forget = function(id){
+    const o = readLS(); delete o[id]; writeLS(o);
+    if(UBC.client && UBC.ok){ try{ UBC.client.publish(TOPIC + id, '', {qos:0, retain:true}); }catch(e){} }
+  };
+
+  /* ---------------- 发布 ---------------- */
+  function ensure(){
+    if(UBC.client) return;
+    const boot = ()=>{
+      if(typeof mqtt === 'undefined') return;
+      let c;
+      try{
+        c = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+          clientId: 'ubp_ch_' + Math.random().toString(36).slice(2,10),
+          keepalive: 30, reconnectPeriod: 6000, connectTimeout: 9000, clean: true
+        });
+      }catch(e){ return; }
+      UBC.client = c;
+      c.on('connect', ()=>{
+        UBC.ok = true;
+        try{ c.subscribe(TOPIC + '+', {qos:0}); }catch(e){}
+        flushQueue();
+        relayLocal();
+      });
+      c.on('message', (tp, payload)=>{
+        const id = tp.slice(TOPIC.length);
+        if(!id) return;
+        if(!payload || !payload.length){
+          const o = readLS(); delete o[id]; writeLS(o); return;
+        }
+        try{ onShared(JSON.parse(payload.toString())); }catch(e){}
+      });
+      c.on('close', ()=>{ UBC.ok = false; });
+      c.on('error', ()=>{ UBC.ok = false; });
+    };
+    if(typeof loadMqtt === 'function') loadMqtt().then(ok=>{ if(ok) boot(); });
+    else boot();
+  }
+
+  const queue = [];
+  function flushQueue(){
+    while(queue.length){
+      const p = queue.shift();
+      try{ UBC.client.publish(p.t, p.m, {qos:0, retain:true}); }catch(e){}
+    }
+  }
+  function publishRetained(topic, msg){
+    if(UBC.client && UBC.ok){ try{ UBC.client.publish(topic, msg, {qos:0, retain:true}); }catch(e){} }
+    else queue.push({t:topic, m:msg});
+  }
+
+  /* 上线后把本地已知的原创角色再广播一遍：即使中继不保留 retained，
+     正在线的其他人也能立刻拿到；总量有上限，不会刷屏 */
+  let relayed = false;
+  function relayLocal(){
+    if(relayed) return; relayed = true;
+    const list = UBC.all().slice(0, 30);
+    list.forEach((d, i)=>{
+      setTimeout(()=>{
+        if(!UBC.client || !UBC.ok) return;
+        try{ UBC.client.publish(TOPIC + d.id, JSON.stringify(d), {qos:0, retain:true}); }catch(e){}
+      }, 300 + i*140);
+    });
+  }
+
+  function onShared(d){
+    if(!d || !d.id || !d.name || !d.a) return;
+    const o = readLS();
+    const old = o[d.id];
+    if(old && (old.ts||0) >= (d.ts||0)) return;
+    o[d.id] = d; writeLS(o);
+    UBC.cache[d.id] = d;
+    UBC.seen++;
+    /* 自动入池 */
+    if(typeof S !== 'undefined' && S.byName && !S.byName[d.name]) UBC.add(d);
+    if(typeof UBC.onChange === 'function') UBC.onChange(d);
+  }
+
+  UBC.publish = function(c){
+    if(!c || !c.id) return;
+    const payload = {
+      v:1, id:c.id, name:c.name, src:c.src, type:c.type, a:c.a, tags:c.tags,
+      pros:c.pros, cons:c.cons, note:c.note, hype:c.hype, six:c.six,
+      L:c.__L, R:c.__R, by:c.by || null, ts:Date.now()
+    };
+    const s = JSON.stringify(payload);
+    if(s.length > 3800) return {ok:false, msg:'描述太长，压缩一下再发'};
+    const o = readLS(); o[c.id] = payload; writeLS(o);
+    ensure();
+    publishRetained(TOPIC + c.id, s);
+    return {ok:true, size:s.length};
+  };
+
+  /* ---------------- 启动 ---------------- */
+  function boot(){
+    ensure();
+    /* 本地已有的共享角色直接进池 */
+    UBC.all().forEach(d=>{
+      if(typeof S !== 'undefined' && S.byName && !S.byName[d.name]) UBC.add(d);
+    });
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ()=>setTimeout(boot, 1200));
+  else setTimeout(boot, 1200);
+
+  UBC.esc = esc;
+})();
+
+/* ===== ubp2_lobby.js ===== */
+/* =========================================================
+   宇宙BP · 大厅版块化 + 创作工坊界面
+   - 把首页拆成 竞技场 / 角色库 / 创作工坊 / 在线玩家 四个版块
+   - 创作工坊：描述 → AI 补全六维 → 发布到公网
+   ========================================================= */
+(function(){
+  if(window.__UBP_LOBBY) return;
+  window.__UBP_LOBBY = true;
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s==null?'':s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  const SIXL = {atk:'力',spd:'速',tec:'技',mnd:'谋',end:'韧',aur:'势'};
+  const SIXK = ['atk','spd','tec','mnd','end','aur'];
+
+  const TABS = [
+    ['arena', '竞技场', '选模式、开房、直接开打'],
+    ['pool',  '角色库', '39,448 位 + 公网原创'],
+    ['forge', '创作工坊', '写描述，AI 补六维'],
+    ['live',  '在线玩家', '公网在线与邀请']
+  ];
+
+  const CSS = `
+  .ubpnav{display:flex;gap:8px;flex-wrap:wrap;margin:26px 0 4px;border-bottom:1px solid var(--line,rgba(255,255,255,.09));padding-bottom:0}
+  .ubpnav button{position:relative;background:none;border:0;color:#8d9c93;font:inherit;font-size:14px;padding:11px 16px;cursor:pointer;border-radius:10px 10px 0 0;transition:.16s}
+  .ubpnav button small{display:block;font-size:10.5px;color:#5f6e66;margin-top:3px;letter-spacing:.02em}
+  .ubpnav button:hover{color:#e8e4d8;background:rgba(255,255,255,.03)}
+  .ubpnav button.on{color:#e2b64b;background:linear-gradient(180deg,rgba(226,182,75,.10),rgba(226,182,75,0))}
+  .ubpnav button.on:after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;background:#e2b64b;border-radius:2px}
+  .ubppanel{display:none;padding-top:22px}
+  .ubppanel.on{display:block}
+  .ubp2col{display:grid;grid-template-columns:1.05fr .95fr;gap:26px;align-items:start}
+  @media(max-width:1080px){.ubp2col{grid-template-columns:1fr}}
+  .fcard{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015));border:1px solid var(--line,rgba(255,255,255,.09));border-radius:16px;padding:18px}
+  .fcard h3{margin:0 0 4px;font-size:16px;font-weight:600;color:#efe9dc}
+  .fcard .fh{color:#7d8b83;font-size:12.5px;line-height:1.7;margin-bottom:14px}
+  .fld{margin-bottom:12px}
+  .fld label{display:block;font-size:11px;letter-spacing:.14em;color:#6f7d76;margin-bottom:6px;text-transform:uppercase}
+  .fld input,.fld textarea,.fld select{width:100%;box-sizing:border-box;background:#0e1512;border:1px solid rgba(255,255,255,.10);border-radius:10px;color:#e8e4d8;font:inherit;font-size:13.5px;padding:10px 12px;outline:none}
+  .fld textarea{min-height:132px;resize:vertical;line-height:1.75}
+  .fld input:focus,.fld textarea:focus,.fld select:focus{border-color:rgba(226,182,75,.55);box-shadow:0 0 0 3px rgba(226,182,75,.10)}
+  .frow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+  .fbtn{background:#e2b64b;color:#161a17;border:0;border-radius:10px;padding:10px 18px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+  .fbtn:hover{filter:brightness(1.06)}
+  .fbtn.ghost{background:transparent;border:1px solid rgba(255,255,255,.16);color:#cfd6cf}
+  .fbtn.ghost:hover{border-color:rgba(226,182,75,.5);color:#e2b64b}
+  .sixw{display:grid;grid-template-columns:170px 1fr;gap:14px;align-items:center}
+  @media(max-width:560px){.sixw{grid-template-columns:1fr}}
+  .sixb{display:flex;flex-direction:column;gap:7px}
+  .sixrow{display:grid;grid-template-columns:26px 1fr 34px;gap:9px;align-items:center;font-size:12px;color:#a9b3ac}
+  .sixrow i{height:7px;border-radius:5px;background:rgba(255,255,255,.07);overflow:hidden;display:block}
+  .sixrow i b{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#8a6a1f,#e2b64b)}
+  .sixrow em{font-style:normal;color:#e8e4d8;font-family:var(--mono,monospace);text-align:right}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+  .chips span{font-size:11.5px;padding:4px 9px;border-radius:999px;background:rgba(226,182,75,.10);border:1px solid rgba(226,182,75,.26);color:#e2c987}
+  .fnote{font-size:12.5px;color:#8e9b93;line-height:1.8}
+  .fwhy{font-size:11.5px;color:#6f7d76;line-height:1.8;margin-top:8px}
+  .plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:10px;margin-top:12px}
+  .pitem{border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:12px;background:rgba(255,255,255,.02)}
+  .pitem .pn{font-size:14px;color:#efe9dc}
+  .pitem .pm{font-size:11.5px;color:#7d8b83;margin-top:3px}
+  .pitem .pa{font-size:11px;color:#6f7d76;margin-top:6px;font-family:var(--mono,monospace)}
+  .pitem .pb{display:flex;gap:6px;margin-top:9px}
+  .pitem .pb button{font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:transparent;color:#bcc6bf;cursor:pointer}
+  .pitem .pb button:hover{border-color:rgba(226,182,75,.5);color:#e2b64b}
+  .tagline{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#7fd8a8;border:1px solid rgba(127,216,168,.3);border-radius:999px;padding:3px 9px}
+  @media(max-width:820px){
+    #view-lobby,.ubppanel{max-width:100%;overflow-x:hidden}
+    .ubpnav{display:grid;grid-template-columns:1fr 1fr;gap:6px;border-bottom:0;margin:18px 0 0}
+    .ubpnav button{border-radius:10px;border:1px solid rgba(255,255,255,.09);text-align:left;padding:9px 12px;font-size:13px}
+    .ubpnav button small{display:none}
+    .ubpnav button.on{border-color:rgba(226,182,75,.55);background:rgba(226,182,75,.08)}
+    .ubpnav button.on:after{display:none}
+    .ubp2col{gap:16px}
+    .fcard{padding:14px}
+    .fbtn{padding:9px 14px}
+    .plist{grid-template-columns:1fr 1fr}
+    .sixw{grid-template-columns:1fr}
+  }
+  `;
+
+  function injectCSS(){
+    if($('ubp2lobby-css')) return;
+    const s = document.createElement('style');
+    s.id = 'ubp2lobby-css'; s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+
+  /* ---------------- 版块搭建 ---------------- */
+  let built = false;
+  function build(){
+    if(built) return;
+    const view = $('view-lobby');
+    if(!view || !$('modeList')) return;
+    const hero = view.querySelector('.hero');
+    if(!hero) return;
+    built = true;
+    injectCSS();
+
+    const bar = document.createElement('div');
+    bar.className = 'ubpnav';
+    bar.innerHTML = TABS.map(([k,t,d],i)=>
+      '<button data-tab="'+k+'"'+(i===0?' class="on"':'')+'>'+t+'<small>'+d+'</small></button>'
+    ).join('');
+    hero.after(bar);
+
+    const panels = {};
+    TABS.forEach(([k])=>{
+      const p = document.createElement('div');
+      p.className = 'ubppanel' + (k==='arena'?' on':'');
+      p.id = 'pp-'+k;
+      panels[k] = p;
+    });
+    /* 从后往前插到导航条后面，保证版块顺序与标签一致 */
+    TABS.slice().reverse().forEach(([k])=>{ bar.after(panels[k]); });
+
+    /* 竞技场：进入对战 + 房间码 */
+    const modeSec = $('modeList') ? $('modeList').closest('.sec') : null;
+    if(modeSec) panels.arena.appendChild(modeSec);
+
+    /* 角色库：检索 + 预览 */
+    const search = view.querySelector('.searchsec');
+    const gallerySec = $('gallery') ? $('gallery').closest('.sec') : null;
+    const col = document.createElement('div');
+    col.className = 'ubp2col';
+    const left = document.createElement('div'), right = document.createElement('div');
+    col.appendChild(left); col.appendChild(right);
+    panels.pool.appendChild(col);
+    if(search) left.appendChild(search);
+    if(gallerySec) right.appendChild(gallerySec);
+
+    /* 在线玩家 */
+    const rosterSec = $('roster') ? $('roster').closest('.sec') : null;
+    if(rosterSec){ rosterSec.style.marginTop = '0'; panels.live.appendChild(rosterSec); }
+
+    /* 创作工坊 */
+    panels.forge.appendChild(buildForge());
+
+    bar.addEventListener('click', e=>{
+      const b = e.target.closest('[data-tab]'); if(!b) return;
+      const k = b.dataset.tab;
+      bar.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
+      Object.keys(panels).forEach(p=>panels[p].classList.toggle('on', p===k));
+      if(k==='pool' && typeof renderHomeSearch === 'function'){
+        try{ const h=$('homeSearch'); if(h) renderHomeSearch(); }catch(err){}
+      }
+      try{ window.scrollTo({top:0, behavior:'smooth'}); }catch(err){}
+    });
+
+    renderSharedList();
+  }
+
+  /* ---------------- 创作工坊 ---------------- */
+  let lastSpec = null;
+  function buildForge(){
+    const wrap = document.createElement('div');
+    wrap.className = 'ubp2col';
+    wrap.innerHTML = `
+      <div class="fcard">
+        <h3>写一段描述，系统补全六维</h3>
+        <div class="fh">不用填数值。写清楚他是谁、出自哪、怎么打、怕什么，剩下的交给推演；发布后所有在线玩家都能在角色库里看到，并且直接上场。</div>
+        <div class="fld"><label>角色名</label><input id="fgName" maxlength="14" placeholder="例如：扫地僧 / 隔壁老王 / 铁锅炖大鹅" autocomplete="off"></div>
+        <div class="fld"><label>出处（可空）</label><input id="fgSrc" maxlength="20" placeholder="例如：天龙八部 / 玩家原创" autocomplete="off"></div>
+        <div class="fld"><label>系别</label><select id="fgType"><option value="auto">让系统判断</option></select></div>
+        <div class="fld"><label>角色描述</label><textarea id="fgDesc" placeholder="例：张三丰，武当祖师，太极拳剑自成一派。出手极慢，但对手越快越容易被他借力打回；不讲数值，讲的是以柔克刚；遇到不讲道理的规则系会吃瘪。"></textarea></div>
+        <div class="frow">
+          <button class="fbtn" id="fgRun">AI 补全六维</button>
+          <button class="fbtn ghost" id="fgPub">发布到公网</button>
+          <button class="fbtn ghost" id="fgClear">清空</button>
+        </div>
+        <div class="fwhy" id="fgWhy"></div>
+      </div>
+      <div class="fcard">
+        <h3>生成结果</h3>
+        <div class="fh" id="fgHead">还没有生成。先写描述，点「AI 补全六维」。</div>
+        <div id="fgBody"></div>
+        <div class="fnote" id="fgNote" style="margin-top:12px"></div>
+      </div>`;
+    setTimeout(()=>{
+      const sel = $('fgType');
+      if(sel && typeof TYPES !== 'undefined'){
+        Object.keys(TYPES).forEach(k=>{
+          const o = document.createElement('option');
+          o.value = k; o.textContent = TYPES[k].name;
+          sel.appendChild(o);
+        });
+      }
+      $('fgRun').addEventListener('click', run);
+      $('fgPub').addEventListener('click', publish);
+      $('fgClear').addEventListener('click', ()=>{
+        ['fgName','fgSrc','fgDesc'].forEach(id=>{ if($(id)) $(id).value=''; });
+        lastSpec = null;
+        $('fgHead').textContent = '还没有生成。先写描述，点「AI 补全六维」。';
+        $('fgBody').innerHTML = ''; $('fgNote').textContent = ''; $('fgWhy').textContent = '';
+      });
+    }, 0);
+    return wrap;
+  }
+
+  function specCard(spec){
+    const col = (typeof TYPES !== 'undefined' && TYPES[spec.type]) ? TYPES[spec.type].color : '#e2b64b';
+    /* 用角色卡同一套公式算展示值，保证「工坊预览 = 卡面」 */
+    const v = (typeof sixDerive === 'function')
+      ? sixDerive({a: spec.a, type: spec.type})
+      : SIXK.map(k=>spec.six[k]);
+    spec.sixView = {}; SIXK.forEach((k,i)=>{ spec.sixView[k] = v[i]; });
+    const radar = (typeof sixRadar === 'function') ? sixRadar(v, 156, col) : '';
+    return `
+      <div class="sixw">
+        <div>${radar}</div>
+        <div class="sixb">${SIXK.map(k=>
+          `<div class="sixrow"><span>${SIXL[k]}</span><i><b style="width:${spec.sixView[k]}%"></b></i><em>${spec.sixView[k]}</em></div>`
+        ).join('')}</div>
+      </div>
+      <div class="chips">${spec.tags.map(t=>'<span>'+esc(t)+'</span>').join('')}</div>`;
+  }
+
+  function run(){
+    if(typeof UBC === 'undefined'){ alert('创作模块还没加载完，稍等一秒再试'); return; }
+    const text = ($('fgDesc').value||'').trim();
+    if(text.length < 8){ alert('描述太短了，至少写一句他能怎么打'); return; }
+    const spec = UBC.analyze(text, {
+      name: $('fgName').value, src: $('fgSrc').value, type: $('fgType').value
+    });
+    lastSpec = spec;
+    $('fgHead').innerHTML = '<b style="color:#efe9dc">'+esc(spec.name)+'</b> · '+esc(spec.src)+' · '+((typeof TYPES!=='undefined'&&TYPES[spec.type])?TYPES[spec.type].name:'')+
+      ' <span class="tagline">六维已生成</span>';
+    $('fgBody').innerHTML = specCard(spec);
+    $('fgNote').innerHTML = '<div style="color:#cfd6cf">'+esc(spec.note)+'</div>'+
+      '<div style="margin-top:8px;color:#e2c987">「'+esc(spec.hype)+'」</div>';
+    $('fgWhy').innerHTML = spec.why.map(w=>'· '+esc(w)).join('<br>');
+    if(!$('fgName').value) $('fgName').value = spec.name;
+  }
+
+  function publish(){
+    if(typeof UBC === 'undefined') return;
+    if(!lastSpec){ alert('先点「AI 补全六维」生成再发布'); return; }
+    const by = (typeof PROFILE !== 'undefined' && PROFILE) ? {id:PROFILE.id, nick:PROFILE.nick} : null;
+    const ch = UBC.build(lastSpec, by);
+    if(typeof S !== 'undefined' && S.byName && S.byName[ch.name] && S.byName[ch.name].id !== ch.id){
+      if(!confirm('角色池里已有同名角色「'+ch.name+'」，仍要发布吗？')) return;
+    }
+    const r = UBC.publish(ch);
+    if(r && r.ok === false){ alert(r.msg); return; }
+    UBC.add(ch, {replace:true});
+    if(typeof toast === 'function') toast('已发布「'+ch.name+'」，其他在线玩家会自动收到');
+    renderSharedList();
+  }
+
+  /* ---------------- 公网角色库列表 ---------------- */
+  function renderSharedList(){
+    const host = $('pp-forge'); if(!host || typeof UBC === 'undefined') return;
+    let box = $('fgShared');
+    if(!box){
+      box = document.createElement('div');
+      box.id = 'fgShared';
+      box.className = 'fcard';
+      box.style.marginTop = '18px';
+      host.appendChild(box);
+    }
+    const list = UBC.all().slice().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0, 24);
+    box.innerHTML = '<h3>公网角色库 <span style="font-size:12px;color:#7d8b83;font-weight:400">'+(list.length?list.length+' 位原创':'暂无')+'</span></h3>'+
+      '<div class="fh">这些是玩家发布、所有人都能用的原创角色；进角色库搜索名字，或直接在对局左侧列表里找到。</div>'+
+      '<div class="plist" id="fgSharedList"></div>';
+    const host2 = $('fgSharedList');
+    if(!list.length){ host2.innerHTML = '<div class="fnote">还没有人发布。你可以做第一个。</div>'; return; }
+    host2.innerHTML = list.map(c=>{
+      const six = c.six || {};
+      const avg = SIXK.reduce((n,k)=>n+(six[k]||0),0) / 6;
+      return '<div class="pitem">'+
+        '<div class="pn">'+esc(c.name)+'</div>'+
+        '<div class="pm">'+esc(c.src||'玩家原创')+' · '+((c.by&&c.by.nick)?esc(c.by.nick):'匿名')+'</div>'+
+        '<div class="pa">L'+(c.L==null?'-':c.L)+' · R'+(c.R==null?'-':c.R)+' · 六维均 '+(avg?avg.toFixed(0):'-')+'</div>'+
+        '<div class="pb"><button data-use="'+esc(c.name)+'">上场</button><button data-del="'+esc(c.id)+'">删除</button></div>'+
+      '</div>';
+    }).join('');
+    host2.onclick = e=>{
+      const use = e.target.closest('[data-use]');
+      const del = e.target.closest('[data-del]');
+      if(use && typeof openCard === 'function'){ openCard(use.dataset.use); }
+      if(del && typeof UBC !== 'undefined'){
+        if(confirm('删除这个公网角色？其他人的缓存里也会消失')){
+          UBC.forget(del.dataset.del);
+          const nm = del.closest('.pitem').querySelector('.pn').textContent;
+          try{ if(typeof S!=='undefined' && S.byName[nm]){ S.custom = S.custom.filter(x=>x.name!==nm); delete S.byName[nm]; rebuildPool(); persistCustom(); renderGallery(); renderHeader(); } }catch(err){}
+          renderSharedList();
+        }
+      }
+    };
+  }
+  window.__ubpRenderShared = renderSharedList;
+
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ()=>setTimeout(build, 900));
+  else setTimeout(build, 900);
+})();
+
+/* ===== ubp2_net.js ===== */
+/* =========================================================
+   宇宙BP · 联机增强层（公网大厅 presence + 邀请对战）
+   - 复用主程序的 loadMqtt / openRoom / overlay / renderRoster
+   - 大厅频道：ubp/v4/lobby（MQTT over WSS，QoS0）
+   ========================================================= */
+(function(){
+  if(window.__UBP_NET) return;
+  window.__UBP_NET = true;
+
+  const TOPIC = 'ubp/v4/lobby';
+  const BEAT = 9000, ALIVE = 26000;
+  const NET = { client:null, ok:false, map:{}, timer:null, prune:null, booted:false };
+
+  const $ = id => document.getElementById(id);
+  const now = () => Date.now();
+
+  function myInfo(){
+    const p = (typeof PROFILE !== 'undefined') ? PROFILE : null;
+    if(!p) return null;
+    return {
+      id: p.id, nick: p.nick, color: p.color || '#c8a24a',
+      games: p.games || 0, wins: p.wins || 0,
+      room: (typeof ONLINE !== 'undefined' && ONLINE.code) ? ONLINE.code : ''
+    };
+  }
+  function pub(obj){
+    if(!NET.client || !NET.ok) return;
+    try{ NET.client.publish(TOPIC, JSON.stringify(obj), {qos:0}); }catch(e){}
+  }
+  function beat(){
+    const i = myInfo();
+    if(!i) return;
+    pub(Object.assign({t:'hi', ts:now()}, i));
+  }
+
+  function ensure(){
+    if(NET.client) return;
+    if(typeof loadMqtt !== 'function') return;
+    loadMqtt().then(ok=>{
+      if(!ok || NET.client) return;
+      let c;
+      try{
+        c = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+          clientId: 'ubp_lb_' + Math.random().toString(36).slice(2,10),
+          keepalive: 30, reconnectPeriod: 5000, connectTimeout: 9000, clean: true
+        });
+      }catch(e){ return; }
+      NET.client = c;
+      c.on('connect', ()=>{
+        NET.ok = true;
+        try{ c.subscribe(TOPIC, {qos:0}); }catch(e){}
+        beat();
+        clearInterval(NET.timer);
+        NET.timer = setInterval(beat, BEAT);
+      });
+      c.on('message', (tp, payload)=>{ try{ onMsg(JSON.parse(payload.toString())); }catch(e){} });
+      c.on('close', ()=>{ NET.ok = false; });
+      c.on('error', ()=>{ NET.ok = false; });
+    });
+  }
+
+  function onMsg(m){
+    if(!m || !m.t) return;
+    const me = (typeof PROFILE !== 'undefined' && PROFILE) ? PROFILE.id : '';
+    if(m.t === 'hi'){
+      if(!m.id || m.id === me) return;
+      NET.map[m.id] = { id:m.id, nick:m.nick || '路人', color:m.color || '#9aa7b1',
+        games:m.games|0, wins:m.wins|0, room:m.room || '', ts:now() };
+      renderSoon();
+      return;
+    }
+    if(m.t === 'bye'){
+      if(m.id && NET.map[m.id]){ delete NET.map[m.id]; renderSoon(); }
+      return;
+    }
+    if(m.t === 'invite'){
+      if(m.to && m.to !== me) return;
+      showInvite(m);
+      return;
+    }
+  }
+
+  let renderQueued = false;
+  function renderSoon(){
+    if(renderQueued) return;
+    renderQueued = true;
+    setTimeout(()=>{ renderQueued = false; try{ window.renderRoster(); }catch(e){} }, 200);
+  }
+
+  function cardFor(p){
+    const wr = p.games ? Math.round(p.wins / p.games * 100) + '%' : '未开赛';
+    const room = p.room ? '<span class="st on">房间 ' + escText(p.room) + '</span>'
+                         : '<span class="st on">在线</span>';
+    return '<div class="pcard" data-netid="' + escText(p.id) + '" title="点一下邀请他对战">' +
+      '<div class="pav" style="color:' + escText(p.color) + ';border-color:' + escText(p.color) + '55">' +
+        escText(Array.from(p.nick)[0] || '?') + '</div>' +
+      '<div style="min-width:0"><div class="pn">' + escText(p.nick) +
+        ' <span style="font-family:var(--mono);font-size:9.5px;color:#7fd8a8">LIVE</span></div>' +
+      '<div class="pi">' + (p.games? (p.games+'战 · ') : '公网 · ') + '胜率 ' + wr + '</div></div>' + room + '</div>';
+  }
+  function escText(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+
+  /* 在主界面在线玩家列表末尾追加公网在线者 */
+  function patchRoster(){
+    if(typeof window.renderRoster !== 'function' || window.renderRoster.__patched) return;
+    const base = window.renderRoster;
+    const wrapped = function(){
+      base.apply(this, arguments);
+      const box = $('roster');
+      if(!box) return;
+      const me = (typeof PROFILE !== 'undefined' && PROFILE) ? PROFILE.id : '';
+      const t = now();
+      const list = Object.keys(NET.map).map(k=>NET.map[k])
+        .filter(p => p.id !== me && t - p.ts < ALIVE)
+        .sort((a,b)=>b.ts - a.ts);
+      if(!list.length) return;
+      box.insertAdjacentHTML('beforeend', list.map(cardFor).join(''));
+      const stat = $('rosterStat');
+      if(stat && /^在线\s*\d+/.test(stat.textContent)){
+        stat.textContent = stat.textContent.replace(/^在线\s*(\d+)/, (m, n)=> '在线 ' + (parseInt(n,10) + list.length));
+      }
+    };
+    wrapped.__patched = true;
+    window.renderRoster = wrapped;
+    if(!boxDelegate){ boxDelegate = true; document.addEventListener('click', onRosterClick, true); }
+  }
+  let boxDelegate = false;
+  function onRosterClick(e){
+    const el = e.target.closest && e.target.closest('[data-netid]');
+    if(!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const id = el.getAttribute('data-netid');
+    const p = NET.map[id];
+    if(p) invite(p);
+  }
+
+  /* 邀请：没有房间就先开一间 */
+  function ensureRoom(){
+    if(typeof ONLINE !== 'undefined' && ONLINE.code) return ONLINE.code;
+    let code = '';
+    if(typeof newCode === 'function') code = newCode();
+    else code = Math.random().toString(36).slice(2,8).toUpperCase();
+    if(typeof openRoom === 'function') openRoom(code, 'host');
+    return code;
+  }
+  function invite(p){
+    const me = myInfo();
+    if(!me){ if(typeof toast === 'function') toast('先登录再邀请'); return; }
+    const code = ensureRoom();
+    pub({t:'invite', to:p.id, from:me.nick, code:code, ts:now()});
+    if(typeof toast === 'function') toast('已邀请 ' + p.nick + ' · 房间码 ' + code);
+    beat();
+  }
+
+  function showInvite(m){
+    if(typeof OVERLAY_WAIT !== 'undefined'){}
+    const html = '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">' +
+      '<div><h3 style="margin:0">对战邀请</h3><div class="mh" style="margin:4px 0 0">来自 ' + escText(m.from || '对手') + '</div></div>' +
+      '<button class="btn sm" data-inv="close">关闭</button></div>' +
+      '<div class="desc">房间码 <b style="color:var(--gold);letter-spacing:.16em">' + escText(m.code) + '</b>，加入后你执红方（后手）。</div>' +
+      '<div style="display:flex;gap:8px;margin-top:14px">' +
+      '<button class="btn" data-inv="join" style="flex:1">加入对战</button>' +
+      '<button class="btn sm" data-inv="copy">复制房间码</button></div>';
+    let d = null;
+    try{ d = (typeof overlay === 'function') ? overlay(html) : null; }catch(e){ d = null; }
+    if(!d){
+      if(typeof toast === 'function') toast((m.from||'对手') + ' 邀请你进房间 ' + m.code);
+      return;
+    }
+    d.addEventListener('click', ev=>{
+      const b = ev.target.closest('[data-inv]');
+      if(!b) return;
+      const act = b.getAttribute('data-inv');
+      if(act === 'close') d.remove();
+      if(act === 'join'){
+        d.remove();
+        try{ openRoom(m.code, 'guest'); }catch(e){ if(typeof toast==='function') toast('加入失败：' + e.message); }
+      }
+      if(act === 'copy'){
+        try{ navigator.clipboard.writeText(m.code); if(typeof toast==='function') toast('房间码已复制：' + m.code); }catch(e){}
+      }
+    });
+  }
+
+  function leave(){
+    const me = myInfo();
+    if(me) pub({t:'bye', id:me.id});
+  }
+
+  function tick(){
+    if(typeof PROFILE === 'undefined' || !PROFILE) return;
+    patchRoster();
+    ensure();
+    if(NET.ok) beat();
+    // 清理过期
+    const t = now();
+    let changed = false;
+    Object.keys(NET.map).forEach(k=>{ if(t - NET.map[k].ts > ALIVE){ delete NET.map[k]; changed = true; } });
+    if(changed) renderSoon();
+  }
+
+  function boot(){
+    if(NET.booted) return;
+    NET.booted = true;
+    setInterval(tick, 5000);
+    setTimeout(tick, 1200);
+    window.addEventListener('beforeunload', leave);
+    window.addEventListener('online', ()=>{ NET.ok = false; ensure(); });
+    document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible') tick(); });
+    ['#lgEnter','#lgReg'].forEach(sel=>{
+      const b = document.querySelector(sel);
+      if(b) b.addEventListener('click', ()=> setTimeout(tick, 300));
+    });
+  }
+
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+
+  window.UBP_NET = {
+    map: NET.map,
+    state: ()=>({ok:NET.ok, peers:Object.keys(NET.map).length}),
+    inviteByNick: (nick)=>{ const p = Object.values(NET.map).find(x=>x.nick===nick); if(p) invite(p); return !!p; },
+    /* 测试注入 */
+    _inject: (p)=>{ NET.map[p.id] = Object.assign({ts:now(), color:'#7fd8a8', games:0, wins:0, room:''}, p); renderSoon(); }
+  };
 })();
 
 </script>
